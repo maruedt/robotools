@@ -7,6 +7,7 @@ from typing import Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Unio
 
 import numpy as np
 
+import robotools
 from robotools.liquidhandling.composition import (
     combine_composition,
     get_initial_composition,
@@ -187,6 +188,28 @@ class Labware:
             initial_volumes=initial_volumes,
         )
         super().__init__()
+
+    def __iadd__(self, source):
+        """Add liquid from source. Only works in worklist context.
+
+        Parameters
+        ----------
+        source : liquid source - transfers everything in Labware
+
+        Returns
+        -------
+        Labware: self
+
+        """
+        _worklist = robotools.BaseWorklist._worklist
+        _worklist.transfer(
+            source,
+            source.wells,
+            self,
+            self.wells,
+            source.volumes,
+        )
+        return self
 
     def get_well_composition(self, well: str) -> Dict[str, float]:
         """Retrieves the relative composition of a well.

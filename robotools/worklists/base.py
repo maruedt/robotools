@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 class BaseWorklist(list[str]):
     """Context manager for the creation of Worklists."""
 
+    _worklist = None  # reference to active worklist
+
     def __init__(
         self,
         filepath: Optional[Union[str, Path]] = None,
@@ -52,6 +54,7 @@ class BaseWorklist(list[str]):
         self.max_volume = max_volume
         self.auto_split = auto_split
         self.diti_mode = diti_mode
+        BaseWorklist._worklist = self  # register worklist
         super().__init__()
 
     @property
@@ -68,6 +71,7 @@ class BaseWorklist(list[str]):
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         if self._filepath:
             self.save(self._filepath)
+        BaseWorklist._worklist = None  # remove registration
         return
 
     def _get_well_position(self, labware: Labware, well: str) -> int:
