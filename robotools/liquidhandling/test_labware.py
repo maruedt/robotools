@@ -196,6 +196,51 @@ class TestStandardLabware:
         assert plate.volumes[0, 1] == 100
         assert plate.volumes[1, 3] == 100
 
+    def test_indexing_0D(self) -> None:
+        volume = 200
+        plate = Labware("Plättli", 8, 12, min_volume=30, max_volume=300, initial_volumes=200)
+        well = "A05"
+        view = plate[well]
+        assert view.wells == well
+        assert len(view.wells) == 1
+        assert len(view.column_ids) == 1
+        assert len(view.row_ids) == 1
+        assert len(view.indices) == 1
+        assert len(view.composition) == 1
+        assert view.volumes == volume
+        r_volume = 100
+        view.remove(well, r_volume)
+        assert plate[well].volumes == volume - r_volume
+        assert plate.shape == (8, 12)
+
+    def test_indexing_by_key(self) -> None:
+        volume = 200
+        plate = Labware("Plättli", 8, 12, min_volume=30, max_volume=300, initial_volumes=200)
+        start = "A02"
+        end = "D05"
+        view = plate[start:end]
+        assert view.wells.shape == (4, 4)
+        assert view.wells[0, 0] == start
+        assert view.wells[-1, -1] == end
+        r_vol = 100
+        view.remove(start, r_vol)
+        assert plate[start].volumes == volume - r_vol
+        # no start
+        view = plate[:end]
+        assert view.wells.shape == (4, 5)
+
+    def test_indexing_by_slices(self) -> None:
+        volume = 200
+        plate = Labware("Plättli", 8, 12, min_volume=30, max_volume=300, initial_volumes=200)
+        delta_row = 3
+        row_start = 2
+        delta_col = 4
+        col_start = 5
+        row_slice = slice(row_start, row_start + delta_row)
+        column_slice = slice(col_start, col_start + delta_col)
+        view = plate[row_slice, column_slice]
+        assert view.wells.shape == (delta_row, delta_col)
+
 
 class TestTroughLabware:
     def test_warns_on_api(self) -> None:
@@ -298,3 +343,8 @@ class TestTroughLabware:
         with pytest.raises(VolumeUnderflowError):
             trough.remove(["A01", "B01"], 2000)
         return
+
+    def test_trough_indexing(self) -> None:
+        trough = Trough("TestTrough", 5, 4, min_volume=1000, max_volume=50 * 1000, initial_volumes=30 * 1000)
+        view = trough[1, 2]
+        assert view.shape == (1, 1)

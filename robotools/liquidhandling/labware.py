@@ -1,9 +1,10 @@
 """Object-oriented, stateful labware representations."""
 
 
+import copy
 import logging
 import warnings
-from typing import Dict, List, Literal, Mapping, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Literal, Mapping, Optional, Self, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -162,19 +163,7 @@ class Labware:
         self.virtual_rows = virtual_rows
 
         # generate arrays/mappings of well ids
-        self._wells = np.array([[f"{row}{column:02d}" for column in self.column_ids] for row in self.row_ids])
-        if virtual_rows is None:
-            self._indices = {
-                f"{row}{column:02d}": (r, c)
-                for r, row in enumerate(self.row_ids)
-                for c, column in enumerate(self.column_ids)
-            }
-        else:
-            self._indices = {
-                f"{vrow}{column:02d}": (0, c)
-                for vr, vrow in enumerate(self.row_ids)
-                for c, column in enumerate(self.column_ids)
-            }
+        self._initialize_wells_indices()
 
         # initialize state variables
         self._volumes = initial_volumes.copy().astype(float)
@@ -187,6 +176,86 @@ class Labware:
             initial_volumes=initial_volumes,
         )
         super().__init__()
+
+    def _initialize_wells_indices(self):
+        # generate arrays/mappings of well ids
+        self._wells = np.array([[f"{row}{column:02d}" for column in self.column_ids] for row in self.row_ids])
+        if self.virtual_rows is None:
+            self._indices = {
+                f"{row}{column:02d}": (r, c)
+                for r, row in enumerate(self.row_ids)
+                for c, column in enumerate(self.column_ids)
+            }
+        else:
+            self._indices = {
+                f"{vrow}{column:02d}": (0, c)
+                for vr, vrow in enumerate(self.row_ids)
+                for c, column in enumerate(self.column_ids)
+            }
+
+    def __getitem__(self, key):
+        """
+        Returns a view on the labware.
+
+        Parameters
+        ----------
+        key : string, slice
+            Indication of which wells to include in the view
+            options: ["A01"], ["B03":"D05"], [3:5, 1:6]
+
+        Returns
+        -------
+        view : Labware
+            view of the labware, shares volume, composition and history with the original
+
+        """
+
+        # Handle single well access (e.g., labware["A1"])
+        if isinstance(key, str):
+            r, c = self.indices[key]
+            return self._create_sliced_labware(slice(r, r + 1), slice(c, c + 1))
+
+        # Handle key slices (e.g. labware["A1":"C5"])
+        if isinstance(key, slice):
+            if key.start is None:
+                start_row = 0
+                start_col = 0
+            else:
+                start_row, start_col = self.indices[key.start]
+            if key.stop is None:
+                end_row, end_col = self.n_columns, self.n_rows
+            else:
+                end_row, end_col = self.indices[key.stop]
+                end_row += 1
+                end_col += 1
+            return self._create_sliced_labware(slice(start_row, end_row), slice(start_col, end_col))
+
+        # Handle 2D slicing (e.g., labware[0:2, 1:3])
+        if isinstance(key, tuple):
+            return self._create_sliced_labware(key[0], key[1])
+
+        raise TypeError(f"Invalid key type: {type(key)}")
+
+    def _create_sliced_labware(self, rows, columns) -> Self:
+        """Returns new labware based on slices or ints"""
+        view = copy.copy(self)
+
+        view.row_ids = as_list(self.row_ids, rows)
+        view.column_ids = as_list(self.column_ids, columns)
+        delta_row = 1 if type(rows) is int else rows.stop - rows.start
+        if self.virtual_rows:
+            view.virtual_rows = delta_row
+            view._volumes = self._volumes[0, columns]
+        else:
+            view._volumes = self._volumes[rows, columns]
+        view._initialize_wells_indices()
+        view._composition = {}
+        for well in view.wells:
+            idx = self.indices[well[0]]
+            well_comp = {k: f for k, f in self.composition.items() if f[idx] > 0}
+            view._composition.update(well_comp)
+
+        return view
 
     def get_well_composition(self, well: str) -> Dict[str, float]:
         """Retrieves the relative composition of a well.
@@ -428,3 +497,12 @@ class Trough(Labware):
             virtual_rows=virtual_rows,
             component_names=component_names,
         )
+
+
+def as_list(lst, key):
+    if isinstance(key, int):
+        return [lst[key]]
+    elif isinstance(key, slice):
+        return lst[key]
+    else:
+        raise TypeError("Index must be an int or a slice")
