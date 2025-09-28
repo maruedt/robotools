@@ -14,7 +14,7 @@ jobs:
     steps:
     - uses: actions/checkout@v5
     - name: Set up Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v6
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
@@ -31,7 +31,7 @@ jobs:
       run: |
         pytest --cov=./robotools --cov-report xml --cov-report term-missing robotools
     - name: Upload coverage
-      uses: codecov/codecov-action@v5.5.0
+      uses: codecov/codecov-action@v5.5.1
       with:
         file: ./coverage.xml
     - name: Test Wheel install and import
