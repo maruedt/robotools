@@ -692,7 +692,7 @@ class Transfer:
         self,
         source: Labware,
         volumes: Union[int, float, numpy.ndarray],
-    ) -> Transfer:
+    ) -> "Transfer":
         """Adds a transfer operation using source indices."""
         self._sources.append(source)
         self._volumes.append(numpy.asarray(volumes))

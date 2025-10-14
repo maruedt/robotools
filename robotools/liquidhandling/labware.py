@@ -241,7 +241,7 @@ class Labware:
         pass  # can be ignored since slicing generates shallow copy
         # self._volumes are shared between parent and view
 
-    def __iadd__(self, rhs: Union["Labware", robotools.Transfer]) -> "Labware":
+    def __iadd__(self, rhs: Union["Labware", "robotools.Transfer"]) -> "Labware":
         """Add liquid from source or execute transfer operation. Only works in worklist context.
 
         Parameters
@@ -283,7 +283,7 @@ class Labware:
 
         return self
 
-    def __mul__(self, other: Union[int, float, np.ndarray]) -> robotools.Transfer:
+    def __mul__(self, other: Union[int, float, np.ndarray]) -> "robotools.Transfer":
         """Handles multiplication with scalar or array from left.
 
         Returns:
@@ -309,7 +309,7 @@ class Labware:
             # Fall back to default behavior for other operations
             return NotImplemented
 
-    def __rmul__(self, volume: Union[int, float]) -> robotools.Transfer:
+    def __rmul__(self, volume: Union[int, float]) -> "robotools.Transfer":
         """
         Multiplies labware by a scalar from right.
         """
