@@ -22,7 +22,7 @@ from .transform import (
     make_well_index_dict,
 )
 from .utils import DilutionPlan, get_trough_wells
-from .worklists import BaseWorklist, CompatibilityError
+from .worklists import BaseWorklist, CompatibilityError, Transfer
 
 __version__ = importlib.metadata.version(__package__ or __name__)
 __all__ = (
@@ -42,6 +42,7 @@ __all__ = (
     "make_well_array",
     "make_well_index_dict",
     "Tip",
+    "Transfer",
     "Trough",
     "VolumeOverflowError",
     "VolumeUnderflowError",

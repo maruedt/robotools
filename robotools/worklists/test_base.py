@@ -901,3 +901,190 @@ class TestReagentDistribution:
         assert src.volumes[0 == 0], 100 * 1000 - 15 * 50
         assert np.all(dst.volumes[1:4, 2:7] == 50)
         return
+
+
+class TestAlgebraicTransferFunctionality:
+    @pytest.fixture
+    def setup_labware(self):
+        """Fixture to set up test labware."""
+        plate1 = Labware("plate1", 8, 12, min_volume=10, max_volume=200, initial_volumes=200)
+        plate2 = Labware("plate2", 8, 12, min_volume=10, max_volume=200, initial_volumes=200)
+        dest1 = Labware("dest1", 8, 12, min_volume=0, max_volume=200, initial_volumes=0)
+        return plate1, plate2, dest1
+
+    def test_scalar_multiplication(self, setup_labware):
+        """Test scalar multiplication of labware."""
+        plate1, _, dest1 = setup_labware
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                view = plate1[0:2, 0]
+                transfer = 5 * view
+                # Verify transfer was created with correct parameters
+                assert len(transfer._sources) == 1
+                assert transfer._sources[0] == view
+                assert transfer._volumes[0] == 5
+                # Execute the transfer
+                transfer.execute(dest1[0:2, 0])
+
+            # Read the generated worklist
+            with open(tmp_path, "r") as f:
+                lines = f.readlines()
+                # Verify the worklist transfer was called correctly
+                assert len(lines) > 0  # At least one transfer command should be present
+        finally:
+            os.unlink(tmp_path)
+
+    def test_array_multiplication(self, setup_labware):
+        """Test array multiplication with labware."""
+        plate1, _, dest1 = setup_labware
+        array = np.ones((8, 12))
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                transfer = array * plate1
+                # Verify transfer was created with correct parameters
+                assert len(transfer._sources) == 1
+                assert transfer._sources[0] == plate1
+                np.testing.assert_array_equal(transfer._volumes[0], array)
+                # Execute the transfer
+                transfer.execute(dest1)
+
+            # Read the generated worklist
+            with open(tmp_path, "r") as f:
+                lines = f.readlines()
+                # Verify the worklist transfer was called correctly
+                assert len(lines) > 0
+        finally:
+            os.unlink(tmp_path)
+
+    def test_complex_transfer_expression(self, setup_labware):
+        """Test broadcasting."""
+        plate1, plate2, dest1 = setup_labware
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                # Create the complex transfer expression
+                view1 = plate1[0:2, 0]
+                view2 = plate2[0, 0:4]
+                transfer = 5 * view1 + 10 * view2
+                # Verify the transfer was created correctly
+                assert len(transfer._sources) == 2
+                assert transfer._sources[0] == view1
+                assert transfer._volumes[0] == 5
+                assert transfer._sources[1] == view2
+                assert transfer._volumes[1] == 10
+                # Execute the transfer to a subset of destination
+                transfer.execute(dest1[0:2, 0:4])
+
+            # Read the generated worklist
+            with open(tmp_path, "r") as f:
+                lines = f.readlines()
+                # Verify the worklist transfer was called correctly
+                # Count the number of transfer commands (A; or D; lines)
+                transfer_commands = [line for line in lines if line.startswith(("A;", "D;"))]
+                assert len(transfer_commands) == 32  # 2 sources * 8 destination wells *2 aspirate/dispense
+        finally:
+            os.unlink(tmp_path)
+
+    def test_inplace_addition(self, setup_labware):
+        """Test inplace addition with += operator."""
+        plate1, plate2, dest1 = setup_labware
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                # Perform the inplace addition
+                dest1[2:4, 0:4] += 5 * plate1[0:2, 0] + 10 * plate2[0, 0:4]
+
+            # Read the generated worklist
+            with open(tmp_path, "r") as f:
+                lines = f.readlines()
+                # Count the number of transfer commands (A; or D; lines)
+                transfer_commands = [line for line in lines if line.startswith(("A;", "D;"))]
+                assert len(transfer_commands) == 32
+        finally:
+            os.unlink(tmp_path)
+
+    def test_array_labware_multiplication(self, setup_labware):
+        """Test array-based volumes"""
+        plate1, _, dest1 = setup_labware
+        array = np.ones((8, 12))
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                # Perform the operation
+                dest1 += array * plate1
+
+            # Read the generated worklist
+            with open(tmp_path, "r") as f:
+                lines = f.readlines()
+                # Count the number of transfer commands (A; or D; lines)
+                transfer_commands = [line for line in lines if line.startswith(("A;"))]
+                assert len(transfer_commands) == 96  # 8*12 destinations
+        finally:
+            os.unlink(tmp_path)
+
+    def test_volume_tracking(self, setup_labware):
+        """Test that volumes are correctly tracked after transfers."""
+        plate1, _, dest1 = setup_labware
+        initial_volumes = dest1.volumes.copy()
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                # Perform a transfer
+                dest1[0:2, 0:2] += 50 * plate1[0:2, 0:2]
+                # Verify volumes were updated correctly
+                assert np.all(dest1.volumes[0:2, 0:2] == 50)
+                assert np.all(dest1.volumes[2:, :] == 0)  # Unchanged
+                assert np.all(dest1.volumes[:, 2:] == 0)  # Unchanged
+                assert np.all(plate1.volumes[0:2, 0:2] == 150)  # Reduced by 50
+        finally:
+            os.unlink(tmp_path)
+
+    def test_error_handling(self, setup_labware):
+        """Test error handling for shape mismatches."""
+        plate1, _, dest1 = setup_labware
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                # Create a transfer with incompatible shapes
+                transfer = 3 * plate1[0:3, 0]  # 3x1 source
+                # Try to execute with incompatible destination shape
+                with pytest.raises(ValueError, match="operands could not be broadcast together"):
+                    transfer.execute(dest1[0:2, 0:2])  # 2x2 destination
+        finally:
+            os.unlink(tmp_path)
+
+    def test_single_well_operations(self, setup_labware):
+        """Test operations on single wells."""
+        plate1, _, dest1 = setup_labware
+        with tempfile.NamedTemporaryFile(mode="w+", suffix=".gwl", delete=False) as tmp_file:
+            tmp_path = tmp_file.name
+
+        try:
+            with EvoWorklist(filepath=tmp_path) as wl:
+                # Single well operations
+                dest1[0, 0] += 50 * plate1["A01"]
+
+            # Read the generated worklist
+            with open(tmp_path, "r") as f:
+                lines = f.readlines()
+                # Count the number of transfer commands (A; or D; lines)
+                transfer_commands = [line for line in lines if line.startswith(("D;"))]
+                assert len(transfer_commands) == 1  # Should be called once
+        finally:
+            os.unlink(tmp_path)

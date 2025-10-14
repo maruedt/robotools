@@ -3,7 +3,7 @@
 import logging
 import math
 from pathlib import Path
-from typing import Dict, Iterable, List, Literal, Optional, Sequence, Union
+from typing import Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union
 
 import numpy
 from typing_extensions import Self
@@ -14,7 +14,7 @@ from robotools.liquidhandling import Labware
 from robotools.worklists.exceptions import CompatibilityError, InvalidOperationError
 from robotools.worklists.utils import prepare_aspirate_dispense_parameters
 
-__all__ = ("BaseWorklist",)
+__all__ = ("BaseWorklist", "Transfer")
 
 logger = logging.getLogger(__name__)
 
@@ -677,3 +677,64 @@ class BaseWorklist(list[str]):
 
     def __str__(self) -> str:
         return self.__repr__()
+
+
+class Transfer:
+    """Accumulates and chains liquid transfer operations with NumPy-style broadcasting."""
+
+    def __init__(self):
+        self._sources = []
+        self._source_indices = []
+        self._volumes = []
+        self._labels = []
+
+    def add_transfer(
+        self,
+        source: Labware,
+        volumes: Union[int, float, numpy.ndarray],
+    ) -> Transfer:
+        """Adds a transfer operation using source indices."""
+        self._sources.append(source)
+        self._volumes.append(numpy.asarray(volumes))
+        return self
+
+    def __add__(self, other: "Transfer") -> "Transfer":
+        """Combines two Transfer objects."""
+        new = Transfer()
+        new._sources = self._sources + other._sources
+        new._volumes = self._volumes + other._volumes
+        return new
+
+    def execute(self, destination: Labware) -> None:
+        """Executes the transfer operation with proper broadcasting of volumes.
+
+        Args:
+            destination: The destination labware
+            dest_indices: Optional destination indices (defaults to all wells)
+            worklist: Optional worklist to use (defaults to active worklist)
+
+        Raises:
+            RuntimeError: If no active worklist is available
+            ValueError: If shapes are incompatible for broadcasting
+        """
+        worklist = BaseWorklist._worklist
+        if worklist is None:
+            raise RuntimeError("No active worklist available.")
+
+        dest_wells = destination.wells
+
+        volumes = [numpy.broadcast_to(volume, dest_wells.shape) for volume in self._volumes]
+
+        for source, volume in zip(self._sources, volumes):
+            for i, volume_col in enumerate(volume.T):
+                src_wells = numpy.broadcast_to(source.wells, destination.shape)
+                worklist.transfer(
+                    source,
+                    src_wells[:, i],
+                    destination,
+                    destination.wells[:, i],
+                    volume_col,
+                )
+
+    def __repr__(self) -> str:
+        return f"Transfer(sources={len(self._sources)})"

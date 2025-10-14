@@ -1,2 +1,2 @@
-from robotools.worklists.base import BaseWorklist
+from robotools.worklists.base import BaseWorklist, Transfer
 from robotools.worklists.exceptions import CompatibilityError, InvalidOperationError

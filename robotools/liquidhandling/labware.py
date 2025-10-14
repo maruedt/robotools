@@ -237,27 +237,83 @@ class Labware:
 
         raise TypeError(f"Invalid key type: {type(key)}")
 
-    def __iadd__(self, source):
-        """Add liquid from source. Only works in worklist context.
+    def __setitem__(self, key, rhs):
+        pass  # can be ignored since slicing generates shallow copy
+        # self._volumes are shared between parent and view
+
+    def __iadd__(self, rhs: Union["Labware", robotools.Transfer]) -> "Labware":
+        """Add liquid from source or execute transfer operation. Only works in worklist context.
 
         Parameters
         ----------
-        source : liquid source - transfers everything in Labware
+        rhs : Labware or Transfer
+            - If Labware: transfers all volumes from the source labware
+            - If Transfer: executes the transfer operation to this labware
 
         Returns
         -------
-        Labware: self
+        Labware
+            Returns self after performing the addition
 
+        Raises
+        ------
+        RuntimeError
+            If no active worklist is available
+        TypeError
+            If rhs is not a supported type
         """
-        _worklist = robotools.BaseWorklist._worklist
-        _worklist.transfer(
-            source,
-            source.wells,
-            self,
-            self.wells,
-            source.volumes,
-        )
+        worklist = robotools.BaseWorklist._worklist
+        if worklist is None:
+            raise RuntimeError("No active worklist available. Use a worklist context.")
+
+        if isinstance(rhs, robotools.Transfer):
+            # Execute the transfer to this labware (all wells)
+            rhs.execute(self)
+        elif isinstance(rhs, robotools.Labware):
+            # Transfer all volumes from source labware
+            worklist.transfer(
+                rhs,
+                rhs.wells,
+                self,
+                self.wells,
+                rhs.volumes,
+            )
+        else:
+            raise TypeError(f"Unsupported type for += operation: {type(rhs)}")
+
         return self
+
+    def __mul__(self, other: Union[int, float, np.ndarray]) -> robotools.Transfer:
+        """Handles multiplication with scalar or array from left.
+
+        Returns:
+            A single Transfer instance representing the entire operation
+        """
+        transfer = robotools.Transfer()
+        if isinstance(other, (int, float, np.ndarray)):
+            return transfer.add_transfer(self, other)
+        else:
+            raise TypeError(f"Unsupported type for multiplication: {type(other)}")
+
+    def __array_ufunc__(self, ufunc, method, *inputs, **kwargs):
+        """
+        Handles multiplication by array from right.
+        """
+        if ufunc == np.multiply:
+            # inputs[0] is the np.ndarray, inputs[1] is self
+            arr, obj = inputs
+            # Implement your custom logic here
+            result = self.__mul__(arr)
+            return result
+        else:
+            # Fall back to default behavior for other operations
+            return NotImplemented
+
+    def __rmul__(self, volume: Union[int, float]) -> robotools.Transfer:
+        """
+        Multiplies labware by a scalar from right.
+        """
+        return self.__mul__(volume)
 
     def _create_sliced_labware(self, rows, columns) -> Self:
         """Returns new labware based on slices or ints"""
@@ -266,6 +322,13 @@ class Labware:
         view.row_ids = as_list(self.row_ids, rows)
         view.column_ids = as_list(self.column_ids, columns)
         delta_row = 1 if type(rows) is int else rows.stop - rows.start
+
+        # Ensure rows and columns are slices (not integers)
+        if isinstance(rows, int):
+            rows = slice(rows, rows + 1)
+        if isinstance(columns, int):
+            columns = slice(columns, columns + 1)
+
         if self.virtual_rows:
             view.virtual_rows = delta_row
             view._volumes = self._volumes[0, columns]
